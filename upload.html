@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload zdjęć</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;max-width:560px;margin:40px auto;padding:0 16px}
+  input,button{width:100%;box-sizing:border-box;padding:10px;margin:6px 0;border-radius:6px;border:1px solid #30363d;background:#161b22;color:inherit;font-size:15px}
+  button{background:#238636;border:0;cursor:pointer;font-weight:600}
+  .row{display:flex;gap:8px;align-items:center;margin:8px 0}
+  .row input{margin:0}
+  .row button{width:auto;white-space:nowrap}
+  .ok{color:#3fb950}.err{color:#f85149}
+</style>
+<body>
+<h2>Upload zdjęć</h2>
+<input id="token" type="password" placeholder="Token GitHub (fine-grained)">
+<input id="repo" placeholder="login/nazwa-repo, np. jan/jan.github.io">
+<input id="files" type="file" accept="image/*" multiple>
+<button id="go">Wyślij</button>
+<div id="out"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const saved = JSON.parse(localStorage.getItem("up") || "{}");
+if (saved.token) $("token").value = saved.token;
+if (saved.repo) $("repo").value = saved.repo;
+
+const base = location.href.replace(/[^/]*$/, ""); // folder, w którym leży upload.html
+
+const toB64 = f => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res(r.result.split(",")[1]);
+  r.onerror = rej;
+  r.readAsDataURL(f);
+});
+
+$("go").onclick = async () => {
+  const token = $("token").value.trim();
+  const repo = $("repo").value.trim();
+  const files = [...$("files").files];
+  const out = $("out");
+  if (!token || !repo || !files.length) { out.innerHTML = '<p class="err">Uzupełnij token, repo i wybierz pliki.</p>'; return; }
+  localStorage.setItem("up", JSON.stringify({ token, repo }));
+  out.innerHTML = "";
+
+  for (const f of files) {
+    const name = Date.now() + "-" + f.name.toLowerCase().replace(/[^a-z0-9._-]/g, "-");
+    try {
+      const r = await fetch(`https://api.github.com/repos/${repo}/contents/img/${name}`, {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+        body: JSON.stringify({ message: `upload ${name}`, content: await toB64(f) })
+      });
+      if (!r.ok) throw new Error((await r.json()).message || r.status);
+      const url = base + "img/" + name;
+      const p = document.createElement("div");
+      p.className = "row";
+      p.innerHTML = `<input readonly value="${url}"><button>Kopiuj</button>`;
+      p.querySelector("button").onclick = () => navigator.clipboard.writeText(url);
+      out.append(p);
+    } catch (e) {
+      out.insertAdjacentHTML("beforeend", `<p class="err">${f.name}: ${e.message}</p>`);
+    }
+  }
+  out.insertAdjacentHTML("afterbegin", '<p class="ok">Wysłano. Link zacznie działać po ok. 1 min (przebudowa Pages).</p>');
+};
+</script>
+</html>
